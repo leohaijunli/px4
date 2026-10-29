@@ -1,0 +1,45 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "PX4 SITL (sihsim_quadx)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/PX4-Autopilot/build/px4_sitl_default/bin/px4",
+            "args": [],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}/PX4-Autopilot/build/px4_sitl_default/src/modules/simulation/simulator_sih",
+            "environment": [
+                {
+                    "name": "PX4_SIM_MODEL",
+                    "value": "sihsim_quadx"
+                },
+                {
+                    "name": "PX4_SIMULATOR",
+                    "value": "sihsim"
+                }
+            ],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "miDebuggerPath": "/usr/bin/gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Do not fetch debug info from debuginfod",
+                    "text": "set debuginfod enabled off",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "PX4 uses SIGCONT to wake work queues; do not stop on it",
+                    "text": "handle SIGCONT nostop noprint pass",
+                    "ignoreFailures": true
+                }
+            ],
+            "preLaunchTask": "PX4: Prepare debug"
+        }
+    ]
+}

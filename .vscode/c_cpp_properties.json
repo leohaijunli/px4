@@ -1,0 +1,15 @@
+{
+    "configurations": [
+        {
+            "name": "PX4 SITL",
+            "compileCommands": "${workspaceFolder}/PX4-Autopilot/build/px4_sitl_default/compile_commands.json",
+            "includePath": [
+                "${workspaceFolder}/PX4-Autopilot/**"
+            ],
+            "cStandard": "c11",
+            "cppStandard": "c++14",
+            "intelliSenseMode": "linux-gcc-x64"
+        }
+    ],
+    "version": 4
+}

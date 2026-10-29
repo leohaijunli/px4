@@ -1,0 +1,24 @@
+{
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/PX4-Autopilot/build/px4_sitl_default/compile_commands.json",
+    "C_Cpp.default.cStandard": "c11",
+    "C_Cpp.default.cppStandard": "c++14",
+    "C_Cpp.default.intelliSenseMode": "linux-gcc-x64",
+    "C_Cpp.intelliSenseEngine": "default",
+    "editor.rulers": [
+        140
+    ],
+    "files.trimTrailingWhitespace": true,
+    "files.associations": {
+        "*.px4board": "properties",
+        "*.msg": "plaintext",
+        "*.uorb": "plaintext"
+    },
+    "search.exclude": {
+        "**/PX4-Autopilot/build": true,
+        "**/.git": true
+    },
+    "files.watcherExclude": {
+        "**/PX4-Autopilot/build/**": true,
+        "**/.git/objects/**": true
+    }
+}

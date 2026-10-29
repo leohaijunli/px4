@@ -1,0 +1,166 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "PX4: Build SITL",
+            "type": "shell",
+            "command": "${workspaceFolder}/start_sitl.sh",
+            "args": [
+                "build"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "PX4: Run SITL",
+            "type": "shell",
+            "command": "${workspaceFolder}/start_sitl.sh",
+            "args": [
+                "sim"
+            ],
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "focus": true
+            }
+        },
+        {
+            "label": "PX4: Debug SITL (terminal gdb)",
+            "type": "shell",
+            "command": "${workspaceFolder}/start_sitl.sh",
+            "args": [
+                "debug"
+            ],
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "focus": true
+            }
+        },
+        {
+            "label": "PX4: Free SITL Ports",
+            "type": "shell",
+            "command": "${workspaceFolder}/start_sitl.sh",
+            "args": [
+                "ports"
+            ],
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "silent",
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "PX4: Prepare debug",
+            "type": "shell",
+            "command": "echo 'PX4 debug build and port check complete.'",
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "PX4: Build SITL",
+                "PX4: Free SITL Ports"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "PX4: Build firmware",
+            "type": "shell",
+            "command": "${workspaceFolder}/build_firmware.sh",
+            "args": [
+                "build",
+                "${input:px4Board}"
+            ],
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "PX4: Upload firmware",
+            "type": "shell",
+            "command": "${workspaceFolder}/build_firmware.sh",
+            "args": [
+                "upload",
+                "${input:px4Board}"
+            ],
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "focus": true
+            }
+        },
+        {
+            "label": "PX4: List firmware boards",
+            "type": "shell",
+            "command": "${workspaceFolder}/build_firmware.sh",
+            "args": [
+                "list"
+            ],
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "PX4: Firmware USB devices",
+            "type": "shell",
+            "command": "${workspaceFolder}/build_firmware.sh",
+            "args": [
+                "devices"
+            ],
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "PX4: Format (astyle)",
+            "type": "shell",
+            "command": "${workspaceFolder}/start_sitl.sh",
+            "args": [
+                "format"
+            ],
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "PX4: Clean",
+            "type": "shell",
+            "command": "${workspaceFolder}/start_sitl.sh",
+            "args": [
+                "clean"
+            ],
+            "problemMatcher": []
+        }
+    ],
+    "inputs": [
+        {
+            "id": "px4Board",
+            "type": "promptString",
+            "description": "PX4 board target (for example px4_fmu-v6x_default)"
+        }
+    ]
+}
