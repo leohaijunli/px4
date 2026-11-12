@@ -6,7 +6,7 @@ environment.
 ```
 ~/px4/
 ├── setup_px4_dev.sh       # single-file clean-host bootstrap
-├── Dockerfile            # local PX4 toolchain image
+├── Dockerfile            # official px4io/px4-dev base + USB utilities
 ├── start_sitl.sh          # SITL build / run / debug wrapper
 ├── build_firmware.sh      # real-hardware build / upload wrapper
 ├── apply_px4_patches.sh   # apply workspace-specific source patches
@@ -51,10 +51,13 @@ The bootstrap is idempotent and performs the complete setup:
 4. Clones PX4 `v1.17.0` with all Git submodules, or reuses the existing checkout.
 5. Applies `patches/*.patch` in filename order, skipping already-applied patches.
    The included patch enables MAVLink LAN broadcast for the SITL GCS link.
-6. Builds `px4-dev-local:v1.17.0` from the root `Dockerfile`.
-7. Verifies GCC, `arm-none-eabi-gcc`, CMake, Ninja, gdb, `dfu-util`, and the
+6. Installs or reuses `~/miniconda3`, prepares a `px4` Python 3.12 environment
+   with PX4's Python requirements, and runs `conda init bash`.
+7. Builds `px4-dev-local:v1.17.0` from the root `Dockerfile` on top of the
+   official `px4io/px4-dev:v1.17.0` image.
+8. Verifies GCC, `arm-none-eabi-gcc`, CMake, Ninja, gdb, `dfu-util`, and the
    essential Python modules.
-8. Compiles `px4_sitl_default` as an end-to-end smoke test.
+9. Compiles `px4_sitl_default` as an end-to-end smoke test.
 
 Build a hardware target during setup as an additional test. This example is
 for a Pixhawk 6X; use the target for your actual controller:
@@ -63,11 +66,16 @@ for a Pixhawk 6X; use the target for your actual controller:
 ./setup_px4_dev.sh --board px4_fmu-v6x_default
 ```
 
-The image is based on Ubuntu 24.04 and runs PX4's dependency installer from
-the exact selected PX4 release. It includes native/SITL build tools, the
-NuttX ARM cross-compiler and libraries, Python build dependencies, gdb,
-formatters/static-analysis tools, serial utilities, and DFU support. Gazebo is
-intentionally excluded because this workspace uses built-in SIH simulation.
+The image starts from PX4's official `px4io/px4-dev:v1.17.0` development image,
+which already contains the native/SITL build tools, the NuttX ARM
+cross-compiler and libraries, Python build dependencies, gdb, and the
+formatters/static-analysis tools. The workspace `Dockerfile` adds USB tools,
+debuggers, and small utilities used by `build_firmware.sh`. Gazebo is omitted
+by default; `--gazebo` adds Harmonic and its build dependencies from Gazebo's
+signed package repository, leaving the host free of simulator packages.
+
+Override the base with `PX4_BASE_IMAGE` (for example a newer PX4 release
+tag) and the local tag with `PX4_DOCKER_IMAGE`.
 
 Useful bootstrap options:
 
@@ -75,8 +83,10 @@ Useful bootstrap options:
 ./setup_px4_dev.sh --help
 ./setup_px4_dev.sh --files-only         # populate scripts and .vscode/ only
 ./setup_px4_dev.sh --skip-host-install  # host packages already installed
+./setup_px4_dev.sh --skip-conda         # skip the host Python environment
 ./setup_px4_dev.sh --skip-image-build   # reuse existing local image
 ./setup_px4_dev.sh --skip-smoke-build   # skip the SITL compile
+./setup_px4_dev.sh --gazebo             # include Gazebo Harmonic in Docker
 ./setup_px4_dev.sh --no-cache           # rebuild every image layer
 ```
 
@@ -89,6 +99,53 @@ cd ~/px4
 ```
 
 Successful startup prints `Ready for takeoff!`.
+
+## Host Python environment
+
+`setup_px4_dev.sh` installs Miniconda3 in `$HOME/miniconda3` on Linux x86_64 or
+ARM64 if it is missing, then creates the `px4` environment under
+`$HOME/miniconda3/envs/px4`. It provisions Python 3.12 and pip from `conda-forge`,
+installs `PX4-Autopilot/Tools/setup/requirements.txt` after the source checkout,
+and verifies the essential Python imports.
+
+`start_sitl.sh` activates this host environment before dispatching its command.
+It uses the same `MINICONDA_DIR` and `CONDA_ENV_NAME` overrides as setup; it
+does not install Python into the container or pass the host Python `PATH` to
+Docker. If the environment is absent, it warns and preserves Docker-only use.
+This activation is confined to the script's process, not the calling terminal.
+
+Setup runs `conda init bash` to configure `~/.bashrc`. In a new Bash terminal:
+
+```bash
+conda activate px4
+python --version
+# Run host-side PX4 Python tools here.
+conda deactivate
+```
+
+To use it immediately in the terminal that ran setup, first run
+`source "$HOME/miniconda3/etc/profile.d/conda.sh"`, then `conda activate px4`.
+
+Environment overrides:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MINICONDA_DIR` | `$HOME/miniconda3` | Absolute Miniconda3 install path |
+| `CONDA_ENV_NAME` | `px4` | Environment name under `$MINICONDA_DIR/envs/` |
+| `CONDA_PYTHON_VERSION` | `3.12` | Python version to provision |
+
+For example:
+
+```bash
+CONDA_ENV_NAME=px4-dev CONDA_PYTHON_VERSION=3.12 ./setup_px4_dev.sh
+```
+
+Use the chosen install path and environment name in activation commands when
+overriding these defaults. Rerunning setup reuses Miniconda3 and the existing
+environment, ensures the requested Python version and pip are installed, and
+reinstalls any missing PX4 requirements. `--skip-conda` skips this step;
+`--files-only` only populates workspace files. `--skip-host-install` skips apt
+packages but still prepares the conda environment.
 
 ## Daily workflow
 
@@ -113,10 +170,43 @@ Other commands:
 |---|---|
 | `./start_sitl.sh debug` | Build and run SITL under gdb inside the container (interactive `pxh>` works) |
 | `./start_sitl.sh ports` | Check and free the SITL UDP ports |
+| `./start_sitl.sh gazebo [target]` | Build and run Gazebo Harmonic (default: `gz_x500`) |
 | `./start_sitl.sh shell` | Shell inside the dev container (run `make`, `git`, tests, etc.) |
 | `./start_sitl.sh format` | Format source with PX4's astyle rules |
 | `./start_sitl.sh clean` | Delete `PX4-Autopilot/build` (needed after moving this folder) |
 | `./start_sitl.sh update` | Fetch/pull firmware and submodules |
+
+### Gazebo Harmonic
+
+Enable Gazebo during initial setup with `./setup_px4_dev.sh --gazebo`, or
+rebuild an existing development image without changing host packages/Python:
+
+```bash
+./setup_px4_dev.sh --gazebo --skip-host-install --skip-conda
+./start_sitl.sh gazebo
+./start_sitl.sh gazebo gz_x500_depth
+HEADLESS=1 ./start_sitl.sh gazebo
+PX4_GZ_WORLD=windy PX4_SIM_SPEED_FACTOR=2 ./start_sitl.sh gazebo
+```
+
+Use PX4's `gz_` targets, not Gazebo Classic targets. `GAZEBO_TARGET` changes
+the default target. The runner checks that the container contains Gazebo
+before releasing occupied SITL ports, and reconfigures an existing SIH-only
+CMake cache without deleting build outputs.
+
+GUI mode forwards X11/XWayland's `DISPLAY` using a temporary authentication
+cookie, without `xhost +` or a privileged container. Install host `xauth` if
+needed (`sudo apt-get install xauth`). Linux `/dev/dri` render devices and
+their groups are passed through when present. For graphics-driver problems,
+try `LIBGL_ALWAYS_SOFTWARE=1 ./start_sitl.sh gazebo`. No `DISPLAY` automatically
+selects headless mode. Headless camera/LIDAR models may still need rendering.
+Use `--gazebo` on subsequent setup rebuilds too: the choice is per invocation,
+and rebuilding the same image tag without it selects the SIH-only layer.
+
+Gazebo-enabled binaries link libraries supplied by the container; use
+`./start_sitl.sh debug` for container GDB. Host-GDB F5 also requires those
+libraries on the host. See PX4's
+[Gazebo guide](https://docs.px4.io/v1.17/en/sim_gazebo_gz/) for models and worlds.
 
 ## Building firmware for a real flight controller
 

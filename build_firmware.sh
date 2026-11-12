@@ -55,6 +55,12 @@ PX4_DIR="${PX4_DIR%/}"
 PX4_DOCKER_IMAGE="${PX4_DOCKER_IMAGE:-px4-dev-local:${PX4_VERSION}}"
 CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
 
+# Docker bind mounts require absolute paths; normalize overrides.
+if command -v realpath >/dev/null 2>&1; then
+    PX4_DIR="$(realpath -m "$PX4_DIR")"
+    CCACHE_DIR="$(realpath -m "$CCACHE_DIR")"
+fi
+
 log()  { printf '\033[1;34m[px4]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[px4]\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m[px4] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }

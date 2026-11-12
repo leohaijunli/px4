@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# start_sitl.sh - PX4 SITL development environment (Docker, no Gazebo).
+# start_sitl.sh - PX4 SITL development environment (Docker, SIH or Gazebo).
 #
 # Layout: this script and the PX4 source live in the same folder:
 #
@@ -14,8 +14,8 @@
 #   └── PX4-Autopilot/
 #
 # Firmware : v1.17.0
-# Image    : px4-dev-local:v1.17.0 (built locally from ./Dockerfile)
-# SITL     : sihsim_quadx - built-in SIH dynamics, no external simulator
+# Image    : px4-dev-local:v1.17.0 (official px4io/px4-dev base + USB tooling)
+# SITL     : sihsim_quadx (built-in SIH) or gz_x500 (Gazebo Harmonic)
 # MAVLink  : PX4's GCS link broadcasts on the LAN (UDP 18570) because
 #            px4-rc.mavlink is started with the -p flag.
 #
@@ -23,6 +23,7 @@
 #   ./start_sitl.sh setup    # clone firmware if missing + verify docker
 #   ./start_sitl.sh build    # compile the SITL binary
 #   ./start_sitl.sh sim      # free stale SITL ports, build & launch SITL
+#   ./start_sitl.sh gazebo [target] # build & launch Gazebo (default: gz_x500)
 #   ./start_sitl.sh debug    # build & run SITL under gdb
 #   ./start_sitl.sh ports    # check and free the SITL UDP ports
 #   ./start_sitl.sh shell    # interactive shell inside the container
@@ -39,6 +40,11 @@
 #   PX4_VERSION       firmware tag             (default: v1.17.0)
 #   PX4_DOCKER_IMAGE  Docker image             (default: px4-dev-local:$PX4_VERSION)
 #   SITL_AIRFRAME     airframe                (default: sihsim_quadx)
+#   GAZEBO_TARGET     Gazebo make target      (default: gz_x500)
+#   HEADLESS          1 for Gazebo without GUI (auto when DISPLAY is unset)
+#   PX4_GZ_WORLD      Gazebo world            (default: model's default world)
+#   MINICONDA_DIR     host Conda installation (default: $HOME/miniconda3)
+#   CONDA_ENV_NAME    host PX4 environment    (default: px4)
 #   CCACHE_DIR        compiler cache           (default: $HOME/.ccache)
 #   PX4_HOME_LAT/LON/ALT  SITL world origin
 #   MAGGCS_SITL_AREA  preset origin: sidney | renfrew | chilliwack
@@ -52,14 +58,39 @@ PX4_VERSION="${PX4_VERSION:-v1.17.0}"
 PX4_DIR="${PX4_DIR:-$SCRIPT_DIR/PX4-Autopilot}"
 PX4_DOCKER_IMAGE="${PX4_DOCKER_IMAGE:-px4-dev-local:${PX4_VERSION}}"
 SITL_AIRFRAME="${SITL_AIRFRAME:-sihsim_quadx}"
+GAZEBO_TARGET="${GAZEBO_TARGET:-gz_x500}"
 CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
+MINICONDA_DIR="${MINICONDA_DIR:-$HOME/miniconda3}"
+CONDA_ENV_NAME="${CONDA_ENV_NAME:-px4}"
+
+# Docker bind mounts require absolute paths; normalize overrides.
+if command -v realpath >/dev/null 2>&1; then
+    PX4_DIR="$(realpath -m "$PX4_DIR")"
+    CCACHE_DIR="$(realpath -m "$CCACHE_DIR")"
+fi
 
 log()  { printf '\033[1;34m[px4]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[px4]\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m[px4] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
+activate_px4_environment() {
+    local conda_sh="$MINICONDA_DIR/etc/profile.d/conda.sh"
+    local env_dir="$MINICONDA_DIR/envs/$CONDA_ENV_NAME"
+
+    # --skip-conda is supported by setup; Docker-only workflows still work.
+    if [ ! -r "$conda_sh" ] || [ ! -x "$env_dir/bin/python" ]; then
+        warn "PX4 Conda environment not found at $env_dir; continuing with Docker only. Run ./setup_px4_dev.sh to create it."
+        return 0
+    fi
+
+    # shellcheck disable=SC1090
+    source "$conda_sh" || die "could not load Conda from $conda_sh"
+    conda activate "$env_dir" || die "could not activate the PX4 environment at $env_dir"
+    log "Activated host Conda environment: $env_dir"
+}
+
 # ---------------------------------------------------------------------------
-# SITL world origin: MagGCS settings file -> PX4_HOME_* -> preset -> Sidney.
+# SITL world origin: PX4_HOME_* -> preset -> MagGCS settings -> defaults.
 # ---------------------------------------------------------------------------
 MAGGCS_SITL_HOME_FILE_DEFAULT="$HOME/.config/io.maggcs.desktop/sitl-home.json"
 MAGGCS_SITL_HOME_FILE="${MAGGCS_SITL_HOME_FILE:-${MAGGCS_SITL_HOME_FILE_DEFAULT}}"
@@ -80,23 +111,25 @@ resolve_sitl_home() {
     local file="$MAGGCS_SITL_HOME_FILE"
     if [ ! -f "$file" ]; then
         local wsl_file
-        wsl_file="$(ls /mnt/c/Users/*/AppData/Roaming/io.maggcs.desktop/sitl-home.json 2>/dev/null | head -n 1 || true)"
-        if [ -n "$wsl_file" ] && [ -f "$wsl_file" ]; then
+        for wsl_file in /mnt/c/Users/*/AppData/Roaming/io.maggcs.desktop/sitl-home.json; do
+            [ -f "$wsl_file" ] || continue
             file="$wsl_file"
-        fi
+            break
+        done
     fi
 
     local saved_lat="" saved_lon=""
     if [ -f "$file" ]; then
-        saved_lat="$(sed -n 's/.*"lat":\([-0-9.eE]*\).*/\1/p' "$file" | head -n 1)"
-        saved_lon="$(sed -n 's/.*"lon":\([-0-9.eE]*\).*/\1/p' "$file" | head -n 1)"
+        saved_lat="$(sed -n 's/.*"lat":[[:space:]]*\([-0-9.eE]*\).*/\1/p' "$file" | head -n 1)"
+        saved_lon="$(sed -n 's/.*"lon":[[:space:]]*\([-0-9.eE]*\).*/\1/p' "$file" | head -n 1)"
     fi
     if ! [[ "$saved_lat" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; then saved_lat=""; fi
     if ! [[ "$saved_lon" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; then saved_lon=""; fi
 
     local area_lat="" area_lon="" area_alt=""
     if [ -n "${MAGGCS_SITL_AREA:-}" ]; then
-        read -r area_lat area_lon area_alt < <(preset_coords "$MAGGCS_SITL_AREA" 2>/dev/null || printf '')
+        read -r area_lat area_lon area_alt < <(preset_coords "$MAGGCS_SITL_AREA") \
+            || die "unknown SITL area '$MAGGCS_SITL_AREA' (use sidney, renfrew, or chilliwack)"
     fi
 
     PX4_HOME_LAT="${PX4_HOME_LAT:-${area_lat:-${saved_lat:-${DEFAULT_HOME_LAT}}}}"
@@ -119,6 +152,17 @@ SITL_UDP_PORTS=(
     13030   # onboard gimbal
     19450   # SIH HIL link
 )
+
+SITL_CONTAINER_ARGS=(
+    --label "io.px4.workspace=$PX4_DIR"
+    --label io.px4.sitl=true
+)
+# PX4's console busy-loops on stdin EOF. Keep a container PTY even when the
+# caller redirects output or uses non-interactive SSH; docker_run adds -it
+# separately when the host terminal can also forward interactive input.
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+    SITL_CONTAINER_ARGS+=(--tty)
+fi
 
 port_in_use() {
     ss -H -lun "sport = :$1" 2>/dev/null | grep -q .
@@ -144,13 +188,6 @@ pid_cmdline() {
     tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null || true
 }
 
-is_px4_text() {
-    case "${1,,}" in
-        *px4*|*sihsim*) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
 is_px4_process() {
     local pid=$1 comm first
     comm="$(cat "/proc/$pid/comm" 2>/dev/null || true)"
@@ -171,15 +208,23 @@ stop_container() {
     docker stop "$cid" >/dev/null 2>&1 || true
 }
 
+is_managed_sitl_container() {
+    local workspace sitl
+    workspace="$(docker inspect -f '{{index .Config.Labels "io.px4.workspace"}}' "$1" 2>/dev/null)" \
+        || return 1
+    [ "$workspace" = "$PX4_DIR" ] || return 1
+    sitl="$(docker inspect -f '{{index .Config.Labels "io.px4.sitl"}}' "$1" 2>/dev/null)" \
+        || return 1
+    [ "$sitl" = true ]
+}
+
 release_sitl_pid() {
-    local port=$1 pid=$2 cid image cmd
+    local port=$1 pid=$2 cid cmd
     cid="$(pid_container_id "$pid")"
 
     if [ -n "$cid" ]; then
-        image="$(docker inspect -f '{{.Config.Image}}' "$cid" 2>/dev/null || true)"
-        cmd="$(docker inspect -f '{{join .Config.Cmd " "}}' "$cid" 2>/dev/null || true)"
-        if ! is_px4_text "$image $cmd"; then
-            die "Port $port is held by container ${cid:0:12} ($image), which is not a PX4/SITL container. Refusing to stop it."
+        if ! is_managed_sitl_container "$cid"; then
+            die "Port $port is held by container ${cid:0:12}, which is not a managed SITL container from this workspace. Refusing to stop it."
         fi
         stop_container "$cid"
         return 0
@@ -200,15 +245,18 @@ release_sitl_pid() {
 }
 
 stop_stale_sitl_containers() {
-    local cid image cmd netmode
-    while read -r cid image cmd; do
+    local cid netmode
+    while read -r cid; do
         [ -n "$cid" ] || continue
         netmode="$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$cid" 2>/dev/null || true)"
         [ "$netmode" = "host" ] || continue
-        if is_px4_text "$image $cmd"; then
+        if is_managed_sitl_container "$cid"; then
             stop_container "$cid"
         fi
-    done < <(docker ps --format '{{.ID}} {{.Image}} {{.Command}}' 2>/dev/null || true)
+    done < <(docker ps \
+        --filter "label=io.px4.workspace=$PX4_DIR" \
+        --filter label=io.px4.sitl=true \
+        --format '{{.ID}}' 2>/dev/null || true)
 }
 
 ensure_sitl_ports_free() {
@@ -226,8 +274,8 @@ ensure_sitl_ports_free() {
             done
         fi
 
-        # A container running as root does not expose its PID through `ss`,
-        # so fall back to stopping host-network PX4 containers by image/cmd.
+        # If ss cannot expose the PID, only stop managed SITL containers from
+        # this workspace, never firmware-upload or interactive-shell containers.
         if port_in_use "$port"; then
             stop_stale_sitl_containers
         fi
@@ -265,6 +313,8 @@ clone_repo() {
 }
 
 docker_run() {
+    local command=$1
+    shift
     require_checkout
     need_docker
     mkdir -p "$CCACHE_DIR"
@@ -285,6 +335,7 @@ docker_run() {
     docker run --rm "${tty[@]}" \
         --init \
         --network host \
+        "$@" \
         --user "$(id -u):$(id -g)" \
         -e HOME=/tmp \
         -e CCACHE_DIR="$CCACHE_DIR" \
@@ -293,7 +344,7 @@ docker_run() {
         "${home_env[@]}" \
         -w "$PX4_DIR" \
         "$PX4_DOCKER_IMAGE" \
-        bash -lc "$1"
+        bash -lc "$command"
 }
 
 cmd_setup() {
@@ -315,8 +366,96 @@ cmd_sim() {
     log "Launching PX4 SITL airframe '$SITL_AIRFRAME' (no Gazebo)."
     log "SITL origin: $PX4_HOME_LAT, $PX4_HOME_LON, ${PX4_HOME_ALT} m"
     log "MAVLink GCS output is on UDP 18570; QGC can connect on this host or the LAN."
-    docker_run "make px4_sitl $SITL_AIRFRAME"
+    docker_run "make -- px4_sitl $(printf '%q' "$SITL_AIRFRAME")" \
+        "${SITL_CONTAINER_ARGS[@]}"
 }
+
+cmd_gazebo() (
+    [ "$#" -le 1 ] || die "usage: $0 gazebo [gz_target]"
+    local target="${1:-$GAZEBO_TARGET}"
+    [[ "$target" =~ ^gz_[A-Za-z0-9_]+$ ]] \
+        || die "invalid Gazebo target '$target' (for example gz_x500 or gz_standard_vtol)"
+    require_checkout
+    need_docker
+
+    # Check before stopping an existing simulator. The default SIH image may
+    # have been built without the optional Gazebo dependencies.
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e DISPLAY= \
+        "$PX4_DOCKER_IMAGE" bash -lc \
+        'command -v gz >/dev/null && versions="$(gz sim --versions 2>/dev/null)" && [ -n "$versions" ]' \
+        || die "Gazebo is unavailable in $PX4_DOCKER_IMAGE. Rebuild with: ./setup_px4_dev.sh --gazebo --skip-host-install --skip-conda"
+
+    local headless="${HEADLESS:-0}" xauth_file="" device gid
+    local gazebo_args=(
+        "${SITL_CONTAINER_ARGS[@]}"
+        --shm-size=512m
+        -e DISPLAY=
+    )
+    case "$headless" in
+        0|1) ;;
+        *) die "HEADLESS must be 0 or 1" ;;
+    esac
+    if [ "$headless" -eq 0 ] && [ -z "${DISPLAY:-}" ]; then
+        warn "DISPLAY is unset; starting Gazebo headless (HEADLESS=1)."
+        headless=1
+    fi
+
+    if [ "$headless" -eq 1 ]; then
+        gazebo_args+=(-e HEADLESS=1)
+    else
+        command -v xauth >/dev/null 2>&1 \
+            || die "xauth is required for the Gazebo GUI; install xauth or use HEADLESS=1"
+        local host_xauth="${XAUTHORITY:-$HOME/.Xauthority}"
+        [ -r "$host_xauth" ] \
+            || die "X11 authority file is not readable: $host_xauth (or use HEADLESS=1)"
+        xauth_file="$(mktemp "${TMPDIR:-/tmp}/px4-xauth.XXXXXX")"
+        trap 'rm -f "$xauth_file"' EXIT
+        # FamilyWild cookies work across the host/container hostname boundary.
+        # This avoids granting all local users access with xhost +local:.
+        xauth -f "$host_xauth" nlist "$DISPLAY" \
+            | sed 's/^..../ffff/' | xauth -f "$xauth_file" nmerge - \
+            || die "could not prepare X11 authentication for Gazebo"
+        [ -s "$xauth_file" ] || die "no X11 cookie found for DISPLAY=$DISPLAY"
+        gazebo_args+=(
+            -e "DISPLAY=$DISPLAY" -e HEADLESS=
+            -e QT_QPA_PLATFORM=xcb -e QT_X11_NO_MITSHM=1
+            -e XAUTHORITY=/tmp/px4-xauthority
+            -v "$xauth_file:/tmp/px4-xauthority:ro"
+        )
+        if [ -d /tmp/.X11-unix ]; then
+            gazebo_args+=(-v /tmp/.X11-unix:/tmp/.X11-unix:ro)
+        fi
+    fi
+
+    # Use Linux render devices without making the container privileged.
+    if [ -d /dev/dri ]; then
+        gazebo_args+=(--device /dev/dri:/dev/dri)
+        for device in /dev/dri/card* /dev/dri/renderD*; do
+            [ -e "$device" ] || continue
+            gid="$(stat -c '%g' "$device")"
+            gazebo_args+=(--group-add "$gid")
+        done
+    fi
+    local variable
+    for variable in PX4_GZ_WORLD PX4_SIM_SPEED_FACTOR PX4_GZ_SIM_RENDER_ENGINE \
+        LIBGL_ALWAYS_SOFTWARE SVGA_VGPU10; do
+        if [ -n "${!variable:-}" ]; then
+            gazebo_args+=(-e "$variable=${!variable}")
+        fi
+    done
+
+    resolve_sitl_home
+    ensure_sitl_ports_free
+    log "Launching Gazebo Harmonic target '$target' (headless=$headless)."
+    log "SITL origin: $PX4_HOME_LAT, $PX4_HOME_LON, ${PX4_HOME_ALT} m"
+    # A previous SIH-only build cached missing Gazebo libraries. Reconfigure
+    # that build without deleting its outputs so gz_bridge is enabled now.
+    docker_run "set -e; \
+        if [ -f build/px4_sitl_default/CMakeCache.txt ]; then \
+            cmake -S . -B build/px4_sitl_default; \
+        fi; \
+        make -- px4_sitl $(printf '%q' "$target")" "${gazebo_args[@]}"
+)
 
 cmd_debug() {
     resolve_sitl_home
@@ -330,7 +469,8 @@ cmd_debug() {
         exec env PX4_SIM_MODEL=sihsim_quadx PX4_SIMULATOR=sihsim \
         gdb -q -iex 'set debuginfod enabled off' -iex 'set disable-randomization off' \
         -iex 'handle SIGCONT nostop noprint pass' \
-        --args ../../../../bin/px4"
+        --args ../../../../bin/px4" \
+        "${SITL_CONTAINER_ARGS[@]}"
 }
 
 cmd_ports() {
@@ -374,6 +514,7 @@ Layout: $(basename "$0") and PX4-Autopilot/ share the same folder.
   $0 build    compile the SITL binary (px4_sitl_default)
   $0 sim      free stale SITL ports, then build and launch PX4 SITL
                            ($SITL_AIRFRAME, SIH, no Gazebo)
+  $0 gazebo [target]  launch Gazebo Harmonic ($GAZEBO_TARGET by default)
   $0 debug    build SITL and run it under gdb
   $0 ports    check and free the SITL UDP ports
   $0 shell    interactive shell in the dev container
@@ -386,15 +527,23 @@ Environment overrides:
   PX4_VERSION       firmware tag         (default: v1.17.0)
   PX4_DOCKER_IMAGE  dev image            (default: px4-dev-local:\$PX4_VERSION)
   SITL_AIRFRAME     airframe             (default: sihsim_quadx)
+  GAZEBO_TARGET     Gazebo make target   (default: gz_x500)
+  HEADLESS          1 for no Gazebo GUI (auto when DISPLAY is unset)
+  PX4_GZ_WORLD      Gazebo world
+  MINICONDA_DIR     host Conda install   (default: \$HOME/miniconda3)
+  CONDA_ENV_NAME    host PX4 environment (default: px4)
   CCACHE_DIR        ccache location       (default: \$HOME/.ccache)
   PX4_HOME_LAT/LON/ALT  SITL world origin
 EOF
 }
 
+activate_px4_environment
+
 case "${1:-}" in
     setup)  cmd_setup ;;
     build)  cmd_build ;;
     sim|run) cmd_sim ;;
+    gazebo) shift; cmd_gazebo "$@" ;;
     debug)  cmd_debug ;;
     ports)  cmd_ports ;;
     shell)  cmd_shell ;;

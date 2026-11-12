@@ -1,19 +1,28 @@
 # PX4 development workspace
 
 Docker-based source development for **PX4 v1.17.0**, with built-in
-`sihsim_quadx` simulation, hardware firmware build/upload, and VS Code debugging.
+`sihsim_quadx` simulation, optional Gazebo Harmonic, hardware firmware
+build/upload, and VS Code debugging.
 
 ## Fresh-PC setup
 
 Use a Linux PC running **Ubuntu 24.04 LTS** (recommended) or Debian, with an
 internet connection and a normal user account that can run `sudo`.
 
+The commands below enable **SIH and Gazebo**. Omit `--gazebo` for a smaller,
+SIH-only image. Run the setup script without `sudo`; it requests elevation
+only when needed.
+
+> **Host changes:** full setup removes ModemManager (mobile broadband) and
+> brltty (Braille support). If you need these services, install the host
+> dependencies separately and use `--skip-host-install` instead.
+
 ```bash
 sudo apt-get update
 sudo apt-get install -y ca-certificates git
 git clone https://github.com/leohaijunli/px4.git ~/px4
 cd ~/px4
-./setup_px4_dev.sh
+./setup_px4_dev.sh --gazebo
 ```
 
 Run the setup script as your normal user. It requests `sudo` when needed and:
@@ -24,20 +33,62 @@ Run the setup script as your normal user. It requests `sudo` when needed and:
    `.vscode/` configuration; installs the C/C++ extension if VS Code is available.
 4. Clones PX4 `v1.17.0` and its recursive submodules into `PX4-Autopilot/`.
 5. Applies the included MAVLink LAN-broadcast patch.
-6. Builds and verifies the `px4-dev-local:v1.17.0` development image.
-7. Compiles SITL as a smoke test.
+6. Installs or reuses `~/miniconda3`, prepares a `px4` Python 3.12 environment
+   with PX4's Python requirements, and initializes conda in `~/.bashrc`.
+7. Builds and verifies the `px4-dev-local:v1.17.0` development image on the
+   official `px4io/px4-dev:v1.17.0` base; `--gazebo` adds Gazebo Harmonic.
+8. Compiles SITL as a smoke test.
 
 **Log out and back in** after the first setup to activate the new groups.
-Then start the simulator:
+Then verify Docker and choose a feature below:
 
 ```bash
 cd ~/px4
 docker info
-./start_sitl.sh sim
 ```
 
-A successful startup prints `Ready for takeoff!`. SIH simulation runs inside
-PX4; its GCS link supports QGroundControl on the host or LAN.
+### Start different features
+
+Run these commands from `~/px4`. `start_sitl.sh` automatically activates the
+host `px4` Conda environment when installed; Docker supplies the build tools.
+
+| Feature | Command |
+|---|---|
+| Compile SITL only | `./start_sitl.sh build` |
+| SIH quadrotor simulation | `./start_sitl.sh sim` |
+| Gazebo X500 with GUI | `./start_sitl.sh gazebo` |
+| Gazebo without GUI / over SSH | `HEADLESS=1 ./start_sitl.sh gazebo` |
+| Gazebo VTOL model | `./start_sitl.sh gazebo gz_standard_vtol` |
+| Gazebo world and simulation speed | `PX4_GZ_WORLD=windy PX4_SIM_SPEED_FACTOR=2 ./start_sitl.sh gazebo` |
+| Debug SIH in container GDB | `./start_sitl.sh debug` — enter `run` at the GDB prompt |
+| Interactive container shell | `./start_sitl.sh shell` |
+| Open VS Code (install it separately) | `code ~/px4` |
+| Free ports by stopping this workspace's SITL | `./start_sitl.sh ports` |
+| Format all PX4 source files | `./start_sitl.sh format` |
+| Remove all build outputs and SITL logs | `./start_sitl.sh clean` |
+
+Run one simulator at a time; **Ctrl-C** stops it. Open QGroundControl on the
+host or LAN with UDP port **14550** to connect. Until a ground station connects,
+PX4 may report `No connection to the GCS` instead of `Ready for takeoff!`.
+
+For real hardware, select your controller's target before building or uploading:
+
+```bash
+./build_firmware.sh list
+BOARD=px4_fmu-v6x_default                  # example: Pixhawk 6X; change for your board
+./build_firmware.sh build "$BOARD"
+./build_firmware.sh devices
+./build_firmware.sh upload "$BOARD"        # connect the controller by USB first
+```
+
+For an existing workspace whose image lacks Gazebo, enable it once with:
+
+```bash
+./setup_px4_dev.sh --gazebo --skip-host-install --skip-conda
+```
+
+Keep `--gazebo` on subsequent image rebuilds. See
+[DEVELOPMENT.md](DEVELOPMENT.md) for detailed configuration and logging.
 
 ### Set up with only one script
 
@@ -59,6 +110,54 @@ chmod +x setup_px4_dev.sh
 To populate just the workspace files, use `./setup_px4_dev.sh --files-only`.
 Rerunning setup reuses existing workspace files and the PX4 checkout.
 
+### Gazebo Harmonic (optional)
+
+The official `px4io/px4-dev:v1.17.0` base image does not include Gazebo.
+Enable it during fresh-PC setup with `./setup_px4_dev.sh --gazebo`. To add it
+to an already configured workspace, rebuild just the container environment:
+
+```bash
+./setup_px4_dev.sh --gazebo --skip-host-install --skip-conda
+./start_sitl.sh gazebo                       # X500 quadrotor with GUI
+./start_sitl.sh gazebo gz_standard_vtol      # another PX4 Gazebo target
+HEADLESS=1 ./start_sitl.sh gazebo             # no GUI, suitable over SSH
+PX4_GZ_WORLD=windy ./start_sitl.sh gazebo     # choose a world
+```
+
+The optional Docker layer installs Gazebo Harmonic and its build dependencies
+from Gazebo's signed package repository; no Gazebo installation is needed on
+the host. GUI mode uses the host's `DISPLAY` and X11 authentication (including
+XWayland). If `xauth` is missing, install it with `sudo apt-get install xauth`.
+With no `DISPLAY`, the script automatically uses headless mode.
+`./start_sitl.sh sim` continues to use SIH, without launching Gazebo.
+Keep passing `--gazebo` when rebuilding this image; a normal setup rebuild
+selects the smaller SIH-only layer again.
+
+### Host Python environment
+
+The Miniconda3 environment is created automatically by `setup_px4_dev.sh`.
+`start_sitl.sh` activates it at startup using `MINICONDA_DIR` and
+`CONDA_ENV_NAME` (defaults: `~/miniconda3` and `px4`). If setup was run with
+`--skip-conda`, the start script warns and continues with Docker only.
+Activation inside a script does not change your calling terminal. For
+host-side Python tools, open a new Bash terminal and run:
+
+```bash
+conda activate px4
+```
+
+To activate it in your current terminal:
+
+```bash
+source "$HOME/miniconda3/etc/profile.d/conda.sh"
+conda activate px4
+```
+
+Use this environment for host-side PX4 Python tools. Python and pip come from
+`conda-forge`; setup installs `PX4-Autopilot/Tools/setup/requirements.txt` into
+the environment with pip. See [DEVELOPMENT.md](DEVELOPMENT.md#host-python-environment)
+for environment overrides and rerunning setup.
+
 ## VS Code and debugging
 
 Install [Visual Studio Code](https://code.visualstudio.com/) on the host. If it
@@ -74,6 +173,8 @@ Open the workspace root containing `start_sitl.sh` and `PX4-Autopilot/`.
 The `.vscode/` configuration provides IntelliSense, build/upload tasks, and
 **F5 → PX4 SITL (sihsim_quadx)** debugging. F5 uses host GDB and requires a host
 runtime compatible with the Ubuntu 24.04 container-built binary.
+After enabling Gazebo, the binary also links Gazebo libraries; prefer the
+Docker debugger below unless those libraries are installed on the host too.
 
 For an interactive PX4 console with GDB inside Docker:
 
@@ -132,7 +233,7 @@ supported board examples, custom modules, uORB topics, parameters, and debugging
 ```text
 px4/
 ├── setup_px4_dev.sh       # full bootstrap; can be copied by itself
-├── Dockerfile            # Ubuntu 24.04 PX4 toolchains and libraries
+├── Dockerfile            # official PX4 toolchain image + USB utilities
 ├── start_sitl.sh          # build, simulate, debug, inspect ports
 ├── build_firmware.sh      # hardware build, upload, device inspection
 ├── apply_px4_patches.sh   # idempotent source-patch application
@@ -157,12 +258,15 @@ the checkout and fresh build outputs. If you move an existing built checkout,
 ./setup_px4_dev.sh --help
 ./setup_px4_dev.sh --files-only
 ./setup_px4_dev.sh --skip-host-install
+./setup_px4_dev.sh --skip-conda
 ./setup_px4_dev.sh --skip-image-build
 ./setup_px4_dev.sh --skip-smoke-build
+./setup_px4_dev.sh --gazebo
 ./setup_px4_dev.sh --no-cache
 ```
 
 Use `PX4_WORKSPACE_REF` to choose the Git ref used to fetch missing workspace
-files. `PX4_VERSION`, `PX4_DIR`, `PX4_DOCKER_IMAGE`, and `CCACHE_DIR` customize
-the source version, checkout, image, and compiler-cache location. The included
-VS Code configuration uses the default `PX4-Autopilot/` checkout location.
+files. `PX4_VERSION`, `PX4_DIR`, `PX4_DOCKER_IMAGE`, `PX4_BASE_IMAGE`, and
+`CCACHE_DIR` customize the source version, checkout, local image tag, official
+PX4 base image, and compiler-cache location. The included VS Code configuration
+uses the default `PX4-Autopilot/` checkout location.
