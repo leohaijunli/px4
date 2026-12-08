@@ -13,11 +13,11 @@
 #   ├── .vscode/
 #   └── PX4-Autopilot/
 #
-# Firmware : v1.17.0
-# Image    : px4-dev-local:v1.17.0 (official px4io/px4-dev base + USB tooling)
+# Firmware : v1.18.0
+# Image    : px4-dev-local:v1.18.0 (official px4io/px4-dev base + USB tooling)
 # SITL     : sihsim_quadx (built-in SIH) or gz_x500 (Gazebo Harmonic)
 # MAVLink  : PX4's GCS link broadcasts on the LAN (UDP 18570) because
-#            px4-rc.mavlink is started with the -p flag.
+#            px4-rc.mavlink starts that link with the -p flag.
 #
 # Usage:
 #   ./start_sitl.sh setup    # clone firmware if missing + verify docker
@@ -37,7 +37,7 @@
 #
 # Environment overrides:
 #   PX4_DIR           firmware checkout       (default: <script dir>/PX4-Autopilot)
-#   PX4_VERSION       firmware tag             (default: v1.17.0)
+#   PX4_VERSION       firmware tag             (default: v1.18.0)
 #   PX4_DOCKER_IMAGE  Docker image             (default: px4-dev-local:$PX4_VERSION)
 #   SITL_AIRFRAME     airframe                (default: sihsim_quadx)
 #   GAZEBO_TARGET     Gazebo make target      (default: gz_x500)
@@ -54,7 +54,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-PX4_VERSION="${PX4_VERSION:-v1.17.0}"
+PX4_VERSION="${PX4_VERSION:-v1.18.0}"
 PX4_DIR="${PX4_DIR:-$SCRIPT_DIR/PX4-Autopilot}"
 PX4_DOCKER_IMAGE="${PX4_DOCKER_IMAGE:-px4-dev-local:${PX4_VERSION}}"
 SITL_AIRFRAME="${SITL_AIRFRAME:-sihsim_quadx}"
@@ -303,6 +303,8 @@ require_checkout() {
 
 clone_repo() {
     if [ -d "$PX4_DIR/.git" ]; then
+        git -C "$PX4_DIR" merge-base --is-ancestor -- "$PX4_VERSION" HEAD 2>/dev/null \
+            || die "existing PX4 checkout at $PX4_DIR is not based on '$PX4_VERSION'. See README.md for upgrade steps."
         log "PX4 already present at $PX4_DIR"
     else
         log "Cloning PX4-Autopilot $PX4_VERSION into $PX4_DIR"
@@ -467,11 +469,11 @@ cmd_debug() {
     log "Building SITL and starting gdb."
     log "In gdb: 'run' to start, Ctrl-C to break, 'bt' for a backtrace, 'quit' to exit."
     docker_run "make px4_sitl_default && \
-        cd build/px4_sitl_default/src/modules/simulation/simulator_sih && \
+        cd build/px4_sitl_default/rootfs && \
         exec env PX4_SIM_MODEL=sihsim_quadx PX4_SIMULATOR=sihsim \
         gdb -q -iex 'set debuginfod enabled off' -iex 'set disable-randomization off' \
         -iex 'handle SIGCONT nostop noprint pass' \
-        --args ../../../../bin/px4" \
+        --args ../bin/px4" \
         "${SITL_CONTAINER_ARGS[@]}"
 }
 
@@ -526,7 +528,7 @@ Layout: $(basename "$0") and PX4-Autopilot/ share the same folder.
 
 Environment overrides:
   PX4_DIR           firmware checkout    (default: <script dir>/PX4-Autopilot)
-  PX4_VERSION       firmware tag         (default: v1.17.0)
+  PX4_VERSION       firmware tag         (default: v1.18.0)
   PX4_DOCKER_IMAGE  dev image            (default: px4-dev-local:\$PX4_VERSION)
   SITL_AIRFRAME     airframe             (default: sihsim_quadx)
   GAZEBO_TARGET     Gazebo make target   (default: gz_x500)

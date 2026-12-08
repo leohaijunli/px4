@@ -8,7 +8,7 @@
 #   2. Add the user to docker, dialout, and plugdev.
 #   3. Populate missing scripts, Dockerfile, documentation, and VS Code config.
 #   4. Install the C/C++ extension if VS Code is available on the host.
-#   5. Clone PX4 v1.17.0 with submodules and apply workspace source patches.
+#   5. Clone PX4 v1.18.0 with submodules and apply workspace source patches.
 #   6. Set up Miniconda3 and a host Python environment with PX4 requirements.
 #   7. Build the local Docker image on top of the official px4io/px4-dev base.
 #   8. Verify compilers, Python dependencies, USB tools, and debuggers.
@@ -39,7 +39,7 @@ unset _self
 
 PX4_WORKSPACE_REF="${PX4_WORKSPACE_REF:-main}"
 PX4_WORKSPACE_URL="${PX4_WORKSPACE_URL:-https://raw.githubusercontent.com/leohaijunli/px4/$PX4_WORKSPACE_REF}"
-PX4_VERSION="${PX4_VERSION:-v1.17.0}"
+PX4_VERSION="${PX4_VERSION:-v1.18.0}"
 PX4_REPOSITORY="${PX4_REPOSITORY:-https://github.com/PX4/PX4-Autopilot.git}"
 PX4_DIR="${PX4_DIR:-$SCRIPT_DIR/PX4-Autopilot}"
 PX4_DIR="$(realpath -m -- "${PX4_DIR%/}")"
@@ -118,7 +118,7 @@ Environment overrides:
   PX4_WORKSPACE_REF     workspace files ref      (default: main; use a tag or
                         commit SHA to pin the scripts that get downloaded)
   PX4_WORKSPACE_URL     base URL for missing workspace files
-  PX4_VERSION           source version/tag       (default: v1.17.0)
+  PX4_VERSION           source version/tag       (default: v1.18.0)
   PX4_REPOSITORY        source repository URL
   PX4_DIR               checkout path            (default: <script>/PX4-Autopilot)
   PX4_DOCKER_IMAGE      local image tag          (default: px4-dev-local:\$PX4_VERSION)
@@ -361,14 +361,12 @@ checkout_source() {
     command -v git >/dev/null 2>&1 || die "git is not installed"
 
     if [ -d "$PX4_DIR/.git" ]; then
-        log "Using existing PX4 checkout at $PX4_DIR (local changes are preserved)"
-        local current
-        current="$(git -C "$PX4_DIR" describe --tags --exact-match 2>/dev/null \
-            || git -C "$PX4_DIR" describe --tags --always 2>/dev/null \
-            || printf 'unknown')"
-        if [ "$current" != "$PX4_VERSION" ]; then
-            warn "existing checkout is at '$current', not PX4_VERSION '$PX4_VERSION'; the Docker image and patches target $PX4_VERSION"
+        if ! git -C "$PX4_DIR" merge-base --is-ancestor -- "$PX4_VERSION" HEAD 2>/dev/null; then
+            local current
+            current="$(git -C "$PX4_DIR" describe --tags --always 2>/dev/null || printf 'unknown')"
+            die "existing PX4 checkout at $PX4_DIR ($current) is not based on '$PX4_VERSION'. Back it up or set PX4_DIR to a fresh path; see README.md for upgrade steps."
         fi
+        log "Using existing PX4 checkout at $PX4_DIR (local changes are preserved)"
         git -C "$PX4_DIR" submodule sync --recursive
         git -C "$PX4_DIR" submodule update --init --recursive --jobs "$PX4_CLONE_JOBS"
         return 0

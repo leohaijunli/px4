@@ -1,4 +1,4 @@
-# Local PX4 v1.17 development image.
+# Local PX4 v1.18 development image (Ubuntu 24.04).
 #
 # The toolchain comes from PX4's official development image
 # (px4io/px4-dev). This file only adds the USB/DFU, debugger, and small
@@ -11,7 +11,7 @@
 # Gazebo is not part of the official base image. Build with INSTALL_GAZEBO=1
 # (setup_px4_dev.sh --gazebo) to add Harmonic alongside the built-in SIH simulator.
 
-ARG PX4_VERSION=v1.17.0
+ARG PX4_VERSION=v1.18.0
 ARG PX4_BASE_IMAGE=px4io/px4-dev:${PX4_VERSION}
 
 FROM ${PX4_BASE_IMAGE}
@@ -57,7 +57,7 @@ RUN if [ "${INSTALL_GAZEBO}" = 1 ]; then \
             > /etc/apt/sources.list.d/gazebo-stable.list \
         && apt-get update \
         && apt-get install -y --no-install-recommends \
-            gz-harmonic cppzmq-dev libunwind-dev protobuf-compiler \
+            gz-harmonic cppzmq-dev libeigen3-dev libunwind-dev protobuf-compiler \
             libopencv-dev pkg-config \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \

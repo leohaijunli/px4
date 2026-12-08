@@ -99,8 +99,9 @@ class StartSitlTests(unittest.TestCase):
         self.env = os.environ.copy()
         for name in (
             "DISPLAY", "XAUTHORITY", "HEADLESS", "GAZEBO_TARGET", "SITL_AIRFRAME",
-            "CONDA_PREFIX", "PX4_GZ_WORLD", "PX4_SIM_SPEED_FACTOR",
-            "PX4_GZ_SIM_RENDER_ENGINE", "LIBGL_ALWAYS_SOFTWARE", "SVGA_VGPU10",
+            "CONDA_PREFIX", "PX4_VERSION", "PX4_DOCKER_IMAGE",
+            "PX4_GZ_WORLD", "PX4_SIM_SPEED_FACTOR", "PX4_GZ_SIM_RENDER_ENGINE",
+            "LIBGL_ALWAYS_SOFTWARE", "SVGA_VGPU10",
             "PX4_HOME_LAT", "PX4_HOME_LON", "PX4_HOME_ALT", "MAGGCS_SITL_AREA",
             "DEFAULT_HOME_LAT", "DEFAULT_HOME_LON", "DEFAULT_HOME_ALT",
         ):
@@ -110,7 +111,6 @@ class StartSitlTests(unittest.TestCase):
             "HOME": str(self.root),
             "TMPDIR": str(self.root),
             "PX4_DIR": str(self.repo),
-            "PX4_DOCKER_IMAGE": "px4-dev-local:v1.17.0",
             "CCACHE_DIR": str(self.root / "ccache"),
             "MINICONDA_DIR": str(self.conda_root),
             "CONDA_ENV_NAME": "px4",
@@ -148,6 +148,23 @@ class StartSitlTests(unittest.TestCase):
 
     def container_calls(self):
         return [event["args"] for event in self.events("docker") if event["args"][0] == "run"]
+
+    def test_build_uses_v118_image_by_default(self):
+        result = self.run_script("build")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("px4-dev-local:v1.18.0", self.container_calls()[-1])
+
+    def test_build_derives_image_from_version_override(self):
+        result = self.run_script("build", PX4_VERSION="v1.18.0-rc3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("px4-dev-local:v1.18.0-rc3", self.container_calls()[-1])
+
+    def test_debug_uses_sitl_rootfs(self):
+        result = self.run_script("debug")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        command = self.container_calls()[-1][-1]
+        self.assertIn("cd build/px4_sitl_default/rootfs", command)
+        self.assertIn("--args ../bin/px4", command)
 
     def test_conda_activated_before_docker(self):
         result = self.run_script("build")

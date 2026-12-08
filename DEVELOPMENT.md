@@ -1,7 +1,7 @@
 # PX4 development guide
 
-This folder is a self-contained PX4 SITL and hardware-firmware development
-environment.
+This folder is a Docker-based development environment for PX4 v1.18.0 SITL and
+hardware firmware on Ubuntu 24.04 LTS.
 
 ```
 ~/px4/
@@ -23,8 +23,8 @@ root-owned.
 
 ## Build the complete environment from scratch
 
-On a fresh Ubuntu 24.04 LTS (recommended) or Debian PC, clone this repository
-and run setup as your normal user:
+On a fresh Ubuntu 24.04 LTS PC, clone this repository and run setup as your
+normal user:
 
 ```bash
 sudo apt-get update
@@ -48,13 +48,15 @@ The bootstrap is idempotent and performs the complete setup:
 2. Adds the user to `docker`, `dialout`, and `plugdev`.
 3. Populates missing workspace files and installs `ms-vscode.cpptools` when
    VS Code is already installed.
-4. Clones PX4 `v1.17.0` with all Git submodules, or reuses the existing checkout.
+4. Clones PX4 `v1.18.0` with all Git submodules, or reuses a checkout based on
+   that tag. See the [upgrade instructions](README.md#upgrade-an-existing-v117-workspace)
+   if you have an older checkout.
 5. Applies `patches/*.patch` in filename order, skipping already-applied patches.
    The included patch enables MAVLink LAN broadcast for the SITL GCS link.
 6. Installs or reuses `~/miniconda3`, prepares a `px4` Python 3.12 environment
    with PX4's Python requirements, and runs `conda init bash`.
-7. Builds `px4-dev-local:v1.17.0` from the root `Dockerfile` on top of the
-   official `px4io/px4-dev:v1.17.0` image.
+7. Builds `px4-dev-local:v1.18.0` from the root `Dockerfile` on top of the
+   official `px4io/px4-dev:v1.18.0` image.
 8. Verifies GCC, `arm-none-eabi-gcc`, CMake, Ninja, gdb, `dfu-util`, and the
    essential Python modules.
 9. Compiles `px4_sitl_default` as an end-to-end smoke test.
@@ -66,7 +68,7 @@ for a Pixhawk 6X; use the target for your actual controller:
 ./setup_px4_dev.sh --board px4_fmu-v6x_default
 ```
 
-The image starts from PX4's official `px4io/px4-dev:v1.17.0` development image,
+The image starts from PX4's official `px4io/px4-dev:v1.18.0` development image,
 which already contains the native/SITL build tools, the NuttX ARM
 cross-compiler and libraries, Python build dependencies, gdb, and the
 formatters/static-analysis tools. The workspace `Dockerfile` adds USB tools,
@@ -206,7 +208,7 @@ and rebuilding the same image tag without it selects the SIH-only layer.
 Gazebo-enabled binaries link libraries supplied by the container; use
 `./start_sitl.sh debug` for container GDB. Host-GDB F5 also requires those
 libraries on the host. See PX4's
-[Gazebo guide](https://docs.px4.io/v1.17/en/sim_gazebo_gz/) for models and worlds.
+[Gazebo guide](https://docs.px4.io/v1.18/en/sim_gazebo_gz/) for models and worlds.
 
 ## Building firmware for a real flight controller
 
@@ -280,7 +282,7 @@ Then open the workspace root with `code ~/px4`. The checked-in configuration
 provides:
 
 - **IntelliSense** from
-  `PX4-Autopilot/build/px4_sitl_default/compile_commands.json` (C++14, C11).
+  `PX4-Autopilot/build/px4_sitl_default/compile_commands.json` (C++17, C11).
 - **Tasks** (`Terminal -> Run Task`):
   - `PX4: Build SITL`
   - `PX4: Run SITL`
@@ -386,7 +388,7 @@ after changing the backend). Budget at least roughly **50 KB/s** for the
 default topic set; one client can request ULog streaming at a time.
 
 For background and topic selection, see the
-[PX4 v1.17 logging guide](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/docs/en/dev_log/logging.md).
+[PX4 v1.18 logging guide](https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/docs/en/dev_log/logging.md).
 
 ## Adding a custom module
 
@@ -522,7 +524,7 @@ To update later:
 
 ```bash
 git -C PX4-Autopilot fetch --tags
-git -C PX4-Autopilot rebase v1.17.0   # or your chosen upstream tag
+git -C PX4-Autopilot rebase v1.18.0   # or your chosen upstream tag
 ```
 
 Commit before large refactors, and keep custom code in separate module

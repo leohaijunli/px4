@@ -1,13 +1,13 @@
 # PX4 development workspace
 
-Docker-based source development for **PX4 v1.17.0**, with built-in
-`sihsim_quadx` simulation, optional Gazebo Harmonic, hardware firmware
-build/upload, and VS Code debugging.
+Docker-based source development for **PX4 v1.18.0** on **Ubuntu 24.04 LTS**,
+with built-in `sihsim_quadx` simulation, optional Gazebo Harmonic, hardware
+firmware build/upload, and VS Code debugging.
 
 ## Fresh-PC setup
 
-Use a Linux PC running **Ubuntu 24.04 LTS** (recommended) or Debian, with an
-internet connection and a normal user account that can run `sudo`.
+Use an **Ubuntu 24.04 LTS** PC with an internet connection and a normal user
+account that can run `sudo`. The Docker toolchain also uses Ubuntu 24.04.
 
 The commands below enable **SIH and Gazebo**. Omit `--gazebo` for a smaller,
 SIH-only image. Run the setup script without `sudo`; it requests elevation
@@ -31,12 +31,12 @@ Run the setup script as your normal user. It requests `sudo` when needed and:
 2. Configures the `docker`, `dialout`, and `plugdev` groups.
 3. Populates missing SITL/firmware scripts, Dockerfile, documentation, and
    `.vscode/` configuration; installs the C/C++ extension if VS Code is available.
-4. Clones PX4 `v1.17.0` and its recursive submodules into `PX4-Autopilot/`.
+4. Clones PX4 `v1.18.0` and its recursive submodules into `PX4-Autopilot/`.
 5. Applies the included MAVLink LAN-broadcast patch.
 6. Installs or reuses `~/miniconda3`, prepares a `px4` Python 3.12 environment
    with PX4's Python requirements, and initializes conda in `~/.bashrc`.
-7. Builds and verifies the `px4-dev-local:v1.17.0` development image on the
-   official `px4io/px4-dev:v1.17.0` base; `--gazebo` adds Gazebo Harmonic.
+7. Builds and verifies the `px4-dev-local:v1.18.0` development image on the
+   official `px4io/px4-dev:v1.18.0` base; `--gazebo` adds Gazebo Harmonic.
 8. Compiles SITL as a smoke test.
 
 **Log out and back in** after the first setup to activate the new groups.
@@ -46,6 +46,21 @@ Then verify Docker and choose a feature below:
 cd ~/px4
 docker info
 ```
+
+### Upgrade an existing v1.17 workspace
+
+After updating the workspace scripts, stop any SITL instance using the old
+checkout. Setup does not switch an older checkout in place. Move it to a
+backup path so its local changes, build outputs, and logs are preserved:
+
+```bash
+cd ~/px4
+mv -T -- PX4-Autopilot "../PX4-Autopilot-v1.17.0-$(date +%Y%m%d-%H%M%S)"
+./setup_px4_dev.sh --skip-host-install --gazebo
+```
+
+Omit `--gazebo` for SIH only. The new checkout uses the default path so the
+VS Code tasks work without changes. Port any custom source changes separately.
 
 ### Start different features
 
@@ -108,11 +123,12 @@ chmod +x setup_px4_dev.sh
 ```
 
 To populate just the workspace files, use `./setup_px4_dev.sh --files-only`.
-Rerunning setup reuses existing workspace files and the PX4 checkout.
+Rerunning setup reuses existing workspace files and a checkout based on the
+requested PX4 tag.
 
 ### Gazebo Harmonic (optional)
 
-The official `px4io/px4-dev:v1.17.0` base image does not include Gazebo.
+The official `px4io/px4-dev:v1.18.0` base image does not include Gazebo.
 Enable it during fresh-PC setup with `./setup_px4_dev.sh --gazebo`. To add it
 to an already configured workspace, rebuild just the container environment:
 
@@ -268,5 +284,6 @@ the checkout and fresh build outputs. If you move an existing built checkout,
 Use `PX4_WORKSPACE_REF` to choose the Git ref used to fetch missing workspace
 files. `PX4_VERSION`, `PX4_DIR`, `PX4_DOCKER_IMAGE`, `PX4_BASE_IMAGE`, and
 `CCACHE_DIR` customize the source version, checkout, local image tag, official
-PX4 base image, and compiler-cache location. The included VS Code configuration
-uses the default `PX4-Autopilot/` checkout location.
+PX4 base image, and compiler-cache location. If you select another source
+version, check that the workspace patches still apply. The included VS Code
+configuration uses the default `PX4-Autopilot/` checkout location.

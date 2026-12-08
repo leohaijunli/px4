@@ -8,7 +8,7 @@
             "program": "${workspaceFolder}/PX4-Autopilot/build/px4_sitl_default/bin/px4",
             "args": [],
             "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/PX4-Autopilot/build/px4_sitl_default/src/modules/simulation/simulator_sih",
+            "cwd": "${workspaceFolder}/PX4-Autopilot/build/px4_sitl_default/rootfs",
             "environment": [
                 {
                     "name": "PX4_SIM_MODEL",

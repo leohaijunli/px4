@@ -57,9 +57,8 @@ for patch in "${patches[@]}"; do
     else
         {
             printf '[px4-patches] ERROR: cannot apply %s on %s.\n' "$name" "$base"
-            printf '[px4-patches] The patch targets the PX4 version in PX4_VERSION; the tree may be on a different tag,\n'
-            printf '[px4-patches] have local edits to the same files, or contain a partially applied copy of this patch.\n'
-            printf '[px4-patches] Inspect with: git -C "%s" diff   (or git stash / git checkout -- <file>), then rerun setup.\n' "$PX4_DIR"
+            printf '[px4-patches] Check that the patch matches your PX4 release and review any local edits.\n'
+            printf '[px4-patches] Inspect with: git -C "%s" diff\n' "$PX4_DIR"
         } >&2
         exit 1
     fi

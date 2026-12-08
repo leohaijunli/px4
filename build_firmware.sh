@@ -37,7 +37,7 @@
 # Environment overrides:
 #   PX4_BOARD         default board target (otherwise pass it as an argument)
 #   PX4_DIR           firmware checkout  (default: <script dir>/PX4-Autopilot)
-#   PX4_VERSION       firmware tag       (default: v1.17.0)
+#   PX4_VERSION       firmware tag       (default: v1.18.0)
 #   PX4_DOCKER_IMAGE  build image        (default: px4-dev-local:$PX4_VERSION)
 #   CCACHE_DIR        compiler cache     (default: $HOME/.ccache)
 #
@@ -49,7 +49,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-PX4_VERSION="${PX4_VERSION:-v1.17.0}"
+PX4_VERSION="${PX4_VERSION:-v1.18.0}"
 PX4_DIR="${PX4_DIR:-$SCRIPT_DIR/PX4-Autopilot}"
 PX4_DIR="${PX4_DIR%/}"
 PX4_DOCKER_IMAGE="${PX4_DOCKER_IMAGE:-px4-dev-local:${PX4_VERSION}}"
@@ -453,7 +453,7 @@ Examples:
 Environment overrides:
   PX4_BOARD         default board target
   PX4_DIR           firmware checkout    (default: <script dir>/PX4-Autopilot)
-  PX4_VERSION       firmware tag         (default: v1.17.0)
+  PX4_VERSION       firmware tag         (default: v1.18.0)
   PX4_DOCKER_IMAGE  build image          (default: px4-dev-local:\$PX4_VERSION)
   CCACHE_DIR        ccache location       (default: \$HOME/.ccache)
 
