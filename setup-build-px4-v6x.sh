@@ -12,14 +12,14 @@ die() {
 
 usage() {
     cat <<'EOF'
-用法：bash setup-build-px4-v6x.sh [--setup] [--upload]
+用法：bash ./setup-build-px4-v6x.sh [--setup] [--upload]
 
   默认：检查或应用同目录的 Bartington 补丁，补装缺少的构建工具，并生成 .px4。
   --setup   运行 PX4 官方 Ubuntu 安装脚本，安装完整的 NuttX 构建依赖，跳过仿真工具。
   --upload  仅用于飞控直接接在本机 USB 的原生 Linux，编译后确认再刷写。
   -h, --help  显示帮助。
 
-源码默认使用当前的 PX4 仓库根目录、本工具仓库下的 PX4-Autopilot，或 ~/px4/PX4-Autopilot。
+脚本与补丁位于工具仓库根目录。源码默认取当前 PX4 源码目录、脚本旁的 PX4-Autopilot/，或 ~/px4/PX4-Autopilot。
 可用 PX4_REPO=/path/to/PX4-Autopilot 或 PX4_DIR= 指定源码路径。
 WSL 或远程构建建议将生成的 .px4 传给连接飞控的电脑，用 QGroundControl 刷写。
 EOF
@@ -53,8 +53,6 @@ repo="${PX4_REPO:-${PX4_DIR:-$HOME/px4/PX4-Autopilot}}"
 if [[ -z "${PX4_REPO:-}${PX4_DIR:-}" ]]; then
     if [[ -f Tools/setup/ubuntu.sh && -f boards/px4/fmu-v6x/default.px4board ]]; then
         repo=.
-    elif [[ -f "$script_dir/../PX4-Autopilot/boards/px4/fmu-v6x/default.px4board" ]]; then
-        repo="$script_dir/../PX4-Autopilot"
     elif [[ -f "$script_dir/PX4-Autopilot/boards/px4/fmu-v6x/default.px4board" ]]; then
         repo="$script_dir/PX4-Autopilot"
     fi

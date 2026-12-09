@@ -18,11 +18,12 @@ for arg in "$@"; do
         --check) check_only=1 ;;
         -h|--help)
             cat <<'EOF'
-用法：bash apply-bartington-f32-patch.sh [--check]
+用法：bash ./apply-bartington-f32-patch.sh [--check]
   默认：给 PX4 v1.18.0 应用 F32 补丁；如果已经应用此前的版本，只应用对应的升级补丁。
   --check   只检查，不写入源码。
 
-脚本和补丁放在同一个 px4/ 目录。可用 PX4_REPO= 或 PX4_DIR= 指定源码路径。
+脚本和补丁放在工具仓库根目录，与 PX4-Autopilot/ 同级。
+可用 PX4_REPO= 或 PX4_DIR= 指定其他源码路径。
 此脚本不安装依赖、不编译、不刷写，也不会自动回退已有改动。
 EOF
             exit 0 ;;
@@ -38,8 +39,6 @@ repo="${PX4_REPO:-${PX4_DIR:-$HOME/px4/PX4-Autopilot}}"
 if [[ -z "${PX4_REPO:-}${PX4_DIR:-}" ]]; then
     if [[ -f src/drivers/uavcan/CMakeLists.txt && -f Tools/setup/ubuntu.sh ]]; then
         repo=.
-    elif [[ -f "$script_dir/../PX4-Autopilot/src/drivers/uavcan/CMakeLists.txt" ]]; then
-        repo="$script_dir/../PX4-Autopilot"
     elif [[ -f "$script_dir/PX4-Autopilot/src/drivers/uavcan/CMakeLists.txt" ]]; then
         repo="$script_dir/PX4-Autopilot"
     fi
