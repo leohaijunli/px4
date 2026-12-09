@@ -47,21 +47,6 @@ cd ~/px4
 docker info
 ```
 
-### Upgrade an existing v1.17 workspace
-
-After updating the workspace scripts, stop any SITL instance using the old
-checkout. Setup does not switch an older checkout in place. Move it to a
-backup path so its local changes, build outputs, and logs are preserved:
-
-```bash
-cd ~/px4
-mv -T -- PX4-Autopilot "../PX4-Autopilot-v1.17.0-$(date +%Y%m%d-%H%M%S)"
-./setup_px4_dev.sh --skip-host-install --gazebo
-```
-
-Omit `--gazebo` for SIH only. The new checkout uses the default path so the
-VS Code tasks work without changes. Port any custom source changes separately.
-
 ### Start different features
 
 Run these commands from `~/px4`. `start_sitl.sh` automatically activates the
