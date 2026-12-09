@@ -1,0 +1,93 @@
+diff --git a/src/drivers/uavcan/sensors/mag.cpp b/src/drivers/uavcan/sensors/mag.cpp
+--- a/src/drivers/uavcan/sensors/mag.cpp
++++ b/src/drivers/uavcan/sensors/mag.cpp
+@@ -38,7 +38,9 @@
+ #include "mag.hpp"
+ 
+ #include <drivers/drv_hrt.h>
++#include <inttypes.h>
+ #include <px4_platform_common/defines.h>
++#include <stdio.h>
+ #include <systemlib/err.h>
+ 
+ #include <lib/drivers/magnetometer/PX4Magnetometer.hpp>
+@@ -144,6 +146,8 @@ UavcanMagnetometerBridge::mag2_sub_cb(const
+ 
+ void UavcanMagnetometerBridge::mag_f32_sub_cb(const MagF32Rx &msg)
+ {
++	const uint8_t sensor_id = msg.sensor_id;
++	const uint8_t priority = msg.getPriority().get();
+ 	const float x = msg.magnetic_field_ga[0];
+ 	const float y = msg.magnetic_field_ga[1];
+ 	const float z = msg.magnetic_field_ga[2];
+@@ -160,15 +164,38 @@ void UavcanMagnetometerBridge::mag_f32_sub_cb(const MagF32Rx &msg)
+ 	}
+ 
+ 	auto *mag = static_cast<PX4Magnetometer *>(channel->h_driver);
++	const uint32_t device_id = mag->get_device_id();
++	const auto instance = static_cast<unsigned>(channel->instance);
++
++	if (instance < ORB_MULTI_MAX_INSTANCES) {
++		_f32_identity[instance].sensor_id.store(sensor_id);
++		_f32_identity[instance].priority.store(priority);
++		_f32_identity[instance].device_id.store(device_id);
++	}
+ 
+ 	if (_node_info_publisher != nullptr) {
+-		_node_info_publisher->registerDeviceCapability(node_id, mag->get_device_id(),
++		_node_info_publisher->registerDeviceCapability(node_id, device_id,
+ 				NodeInfoPublisher::DeviceCapability::MAGNETOMETER);
+ 	}
+ 
+ 	mag->update(hrt_absolute_time(), x, y, z);
+ }
+ 
++void UavcanMagnetometerBridge::print_status() const
++{
++	UavcanSensorBridgeBase::print_status();
++
++	for (unsigned i = 0; i < ORB_MULTI_MAX_INSTANCES; ++i) {
++		const uint32_t device_id = _f32_identity[i].device_id.load();
++
++		if (device_id != 0) {
++			printf("Bartington F32 instance %u: sensor_id=%u, priority=%u, device_id=%" PRIu32 "\n",
++			       i, static_cast<unsigned>(_f32_identity[i].sensor_id.load()),
++			       static_cast<unsigned>(_f32_identity[i].priority.load()), device_id);
++		}
++	}
++}
++
+ int UavcanMagnetometerBridge::init_driver(uavcan_bridge::Channel *channel)
+ {
+ 	// Build device ID using node_id and interface index
+diff --git a/src/drivers/uavcan/sensors/mag.hpp b/src/drivers/uavcan/sensors/mag.hpp
+--- a/src/drivers/uavcan/sensors/mag.hpp
++++ b/src/drivers/uavcan/sensors/mag.hpp
+@@ -40,6 +40,7 @@
+ #include "sensor_bridge.hpp"
+ 
+ #include <com/mag/equipment/ahrs/MagneticFieldStrengthF32.hpp>
++#include <px4_platform_common/atomic.h>
+ #include <uavcan/equipment/ahrs/MagneticFieldStrength.hpp>
+ #include <uavcan/equipment/ahrs/MagneticFieldStrength2.hpp>
+ 
+@@ -53,6 +54,7 @@ public:
+ 	const char *get_name() const override { return NAME; }
+ 
+ 	int init() override;
++	void print_status() const override;
+ 
+ private:
+ 
+@@ -81,4 +83,11 @@ private:
+ 	uavcan::Subscriber<uavcan::equipment::ahrs::MagneticFieldStrength, MagCbBinder> _sub_mag;
+ 	uavcan::Subscriber<uavcan::equipment::ahrs::MagneticFieldStrength2, Mag2CbBinder> _sub_mag2;
+ 	uavcan::Subscriber<MagF32, MagF32CbBinder> _sub_mag_f32;
++
++	struct F32Identity {
++		px4::atomic<uint32_t> device_id{0};
++		px4::atomic<uint8_t> sensor_id{0};
++		px4::atomic<uint8_t> priority{0};
++	};
++	F32Identity _f32_identity[ORB_MULTI_MAX_INSTANCES]{};
+ };

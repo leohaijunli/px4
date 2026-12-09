@@ -1,0 +1,42 @@
+diff --git a/src/drivers/uavcan/sensors/mag.cpp b/src/drivers/uavcan/sensors/mag.cpp
+--- a/src/drivers/uavcan/sensors/mag.cpp
++++ b/src/drivers/uavcan/sensors/mag.cpp
+@@ -147,6 +147,7 @@ UavcanMagnetometerBridge::mag2_sub_cb(const
+ void UavcanMagnetometerBridge::mag_f32_sub_cb(const MagF32Rx &msg)
+ {
+ 	const uint8_t sensor_id = msg.sensor_id;
++	const uint8_t priority = msg.getPriority().get();
+ 	const float x = msg.magnetic_field_ga[0];
+ 	const float y = msg.magnetic_field_ga[1];
+ 	const float z = msg.magnetic_field_ga[2];
+@@ -168,6 +169,7 @@ void UavcanMagnetometerBridge::mag_f32_sub_cb(const MagF32Rx &msg)
+ 
+ 	if (instance < ORB_MULTI_MAX_INSTANCES) {
+ 		_f32_identity[instance].sensor_id.store(sensor_id);
++		_f32_identity[instance].priority.store(priority);
+ 		_f32_identity[instance].device_id.store(device_id);
+ 	}
+ 
+@@ -187,8 +189,9 @@ void UavcanMagnetometerBridge::print_status() const
+ 		const uint32_t device_id = _f32_identity[i].device_id.load();
+ 
+ 		if (device_id != 0) {
+-			printf("Bartington F32 instance %u: sensor_id=%u, device_id=%" PRIu32 "\n",
+-			       i, static_cast<unsigned>(_f32_identity[i].sensor_id.load()), device_id);
++			printf("Bartington F32 instance %u: sensor_id=%u, priority=%u, device_id=%" PRIu32 "\n",
++			       i, static_cast<unsigned>(_f32_identity[i].sensor_id.load()),
++			       static_cast<unsigned>(_f32_identity[i].priority.load()), device_id);
+ 		}
+ 	}
+ }
+diff --git a/src/drivers/uavcan/sensors/mag.hpp b/src/drivers/uavcan/sensors/mag.hpp
+--- a/src/drivers/uavcan/sensors/mag.hpp
++++ b/src/drivers/uavcan/sensors/mag.hpp
+@@ -87,6 +87,7 @@ private:
+ 	struct F32Identity {
+ 		px4::atomic<uint32_t> device_id{0};
+ 		px4::atomic<uint8_t> sensor_id{0};
++		px4::atomic<uint8_t> priority{0};
+ 	};
+ 	F32Identity _f32_identity[ORB_MULTI_MAX_INSTANCES]{};
+ };
