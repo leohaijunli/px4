@@ -14,7 +14,7 @@ usage() {
     cat <<'EOF'
 用法：bash ./setup-build-px4-v6x.sh [--setup] [--upload]
 
-  默认：检查或应用同目录的 Bartington 补丁，补装缺少的构建工具，并生成 .px4。
+  默认：检查或应用同目录的 Bartington 接收和 ULog 补丁，补齐构建工具并生成 .px4。
   --setup   运行 PX4 官方 Ubuntu 安装脚本，安装完整的 NuttX 构建依赖，跳过仿真工具。
   --upload  仅用于飞控直接接在本机 USB 的原生 Linux，编译后确认再刷写。
   -h, --help  显示帮助。
@@ -95,6 +95,7 @@ header="$(find "$build_dir" -type f -path '*/dsdlc_generated/com/mag/equipment/a
 [[ -n "$header" ]] || die '未找到生成的 Bartington F32 头文件，不刷写。'
 grep -Fq 'DefaultDataTypeID = 20060' "$header" || die 'F32 头文件的消息 ID 不匹配。'
 grep -Fq '0xC0132213B39CCE18ULL' "$header" || die 'F32 头文件的类型签名不匹配。'
+[[ -s "$build_dir/uORB/topics/bartington_mag_sample.h" ]] || die '未生成 Bartington ULog 样本话题，不刷写。'
 
 printf '\nFMUv6X 固件：%s\n' "$firmware"
 sha256sum -- "$firmware"

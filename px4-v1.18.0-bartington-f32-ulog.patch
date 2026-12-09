@@ -1,0 +1,154 @@
+diff --git a/msg/BartingtonMagSample.msg b/msg/BartingtonMagSample.msg
+new file mode 100644
+--- /dev/null
++++ b/msg/BartingtonMagSample.msg
+@@ -0,0 +1,16 @@
++# Bartington UAS-Mag raw Float32 measurement and DroneCAN metadata.
++# Join to sensor_mag using (device_id, timestamp_sample).
++
++uint64 timestamp          # Time since system start (microseconds)
++uint64 timestamp_sample   # PX4 receive time shared with sensor_mag (microseconds)
++uint32 device_id          # Same PX4 device ID as sensor_mag.device_id
++
++float32 x                 # [Gauss] Raw sensor X-axis magnetic field
++float32 y                 # [Gauss] Raw sensor Y-axis magnetic field
++float32 z                 # [Gauss] Raw sensor Z-axis magnetic field
++
++uint8 sensor_id           # MAG_SENSOR_ID from the F32 payload
++uint8 node_id             # DroneCAN source node ID
++uint8 priority            # DroneCAN transfer priority from the CAN ID
++
++uint8 ORB_QUEUE_LENGTH = 8
+diff --git a/msg/CMakeLists.txt b/msg/CMakeLists.txt
+--- a/msg/CMakeLists.txt
++++ b/msg/CMakeLists.txt
+@@ -46,7 +46,8 @@ set(msg_files
+ 	AdcReport.msg
+ 	Airspeed.msg
+ 	AirspeedWind.msg
+ 	AutotuneAttitudeControlStatus.msg
++	BartingtonMagSample.msg
+ 	BatteryInfo.msg
+ 	ButtonEvent.msg
+ 	CameraCapture.msg
+diff --git a/src/drivers/uavcan/sensors/mag.cpp b/src/drivers/uavcan/sensors/mag.cpp
+--- a/src/drivers/uavcan/sensors/mag.cpp
++++ b/src/drivers/uavcan/sensors/mag.cpp
+@@ -54,9 +54,18 @@ UavcanMagnetometerBridge::UavcanMagnetometerBridge(uavcan::INode &node, NodeInfoPublisher *node_info_publisher) :
+ 	_sub_mag_f32(node)
+ {
+ 	set_device_type(DRV_MAG_DEVTYPE_UAVCAN);
+ }
+ 
++UavcanMagnetometerBridge::~UavcanMagnetometerBridge()
++{
++	for (auto &identity : _f32_identity) {
++		if (identity.sample_pub.advertised()) {
++			identity.sample_pub.unadvertise();
++		}
++	}
++}
++
+ int UavcanMagnetometerBridge::init()
+ {
+ 	int res = _sub_mag.start(MagCbBinder(this, &UavcanMagnetometerBridge::mag_sub_cb));
+ 
+@@ -147,8 +156,9 @@ UavcanMagnetometerBridge::mag2_sub_cb(const
+ void UavcanMagnetometerBridge::mag_f32_sub_cb(const MagF32Rx &msg)
+ {
++	const hrt_abstime timestamp_sample = hrt_absolute_time();
+ 	const uint8_t sensor_id = msg.sensor_id;
+ 	const uint8_t priority = msg.getPriority().get();
+ 	const float x = msg.magnetic_field_ga[0];
+ 	const float y = msg.magnetic_field_ga[1];
+ 	const float z = msg.magnetic_field_ga[2];
+ 
+@@ -166,18 +176,31 @@ void UavcanMagnetometerBridge::mag_f32_sub_cb(const MagF32Rx &msg)
+ 	auto *mag = static_cast<PX4Magnetometer *>(channel->h_driver);
+ 	const uint32_t device_id = mag->get_device_id();
+ 	const auto instance = static_cast<unsigned>(channel->instance);
+ 
+-	if (instance < ORB_MULTI_MAX_INSTANCES) {
+-		_f32_identity[instance].sensor_id.store(sensor_id);
+-		_f32_identity[instance].priority.store(priority);
+-		_f32_identity[instance].device_id.store(device_id);
+-	}
+-
+ 	if (_node_info_publisher != nullptr) {
+ 		_node_info_publisher->registerDeviceCapability(node_id, device_id,
+ 				NodeInfoPublisher::DeviceCapability::MAGNETOMETER);
+ 	}
+ 
+-	mag->update(hrt_absolute_time(), x, y, z);
++	mag->update(timestamp_sample, x, y, z);
++
++	if (instance < ORB_MULTI_MAX_INSTANCES) {
++		auto &identity = _f32_identity[instance];
++		identity.sensor_id.store(sensor_id);
++		identity.priority.store(priority);
++		identity.device_id.store(device_id);
++
++		bartington_mag_sample_s sample{};
++		sample.timestamp_sample = timestamp_sample;
++		sample.device_id = device_id;
++		sample.x = x;
++		sample.y = y;
++		sample.z = z;
++		sample.sensor_id = sensor_id;
++		sample.node_id = node_id;
++		sample.priority = priority;
++		sample.timestamp = hrt_absolute_time();
++		identity.sample_pub.publish(sample);
++	}
+ }
+ 
+diff --git a/src/drivers/uavcan/sensors/mag.hpp b/src/drivers/uavcan/sensors/mag.hpp
+--- a/src/drivers/uavcan/sensors/mag.hpp
++++ b/src/drivers/uavcan/sensors/mag.hpp
+@@ -40,8 +40,10 @@
+ #include "sensor_bridge.hpp"
+ 
+ #include <com/mag/equipment/ahrs/MagneticFieldStrengthF32.hpp>
+ #include <px4_platform_common/atomic.h>
+ #include <uavcan/equipment/ahrs/MagneticFieldStrength.hpp>
+ #include <uavcan/equipment/ahrs/MagneticFieldStrength2.hpp>
++#include <uORB/PublicationMulti.hpp>
++#include <uORB/topics/bartington_mag_sample.h>
+ 
+ class UavcanMagnetometerBridge : public UavcanSensorBridgeBase
+@@ -49,9 +51,10 @@ class UavcanMagnetometerBridge : public UavcanSensorBridgeBase
+ public:
+ 	static const char *const NAME;
+ 
+ 	UavcanMagnetometerBridge(uavcan::INode &node, NodeInfoPublisher *node_info_publisher);
++	~UavcanMagnetometerBridge() override;
+ 
+ 	const char *get_name() const override { return NAME; }
+ 
+ 	int init() override;
+ 	void print_status() const override;
+@@ -87,6 +90,7 @@ private:
+ 	struct F32Identity {
+ 		px4::atomic<uint32_t> device_id{0};
+ 		px4::atomic<uint8_t> sensor_id{0};
+ 		px4::atomic<uint8_t> priority{0};
++		uORB::PublicationMulti<bartington_mag_sample_s> sample_pub{ORB_ID(bartington_mag_sample)};
+ 	};
+ 	F32Identity _f32_identity[ORB_MULTI_MAX_INSTANCES]{};
+diff --git a/src/modules/logger/logged_topics.cpp b/src/modules/logger/logged_topics.cpp
+--- a/src/modules/logger/logged_topics.cpp
++++ b/src/modules/logger/logged_topics.cpp
+@@ -222,9 +222,13 @@ void LoggedTopics::add_default_topics()
+ 	add_topic_multi("sensor_gps", 1000, 2);
+ 	add_topic_multi("sensor_gnss_relative", 1000, 1);
+ 	add_optional_topic_multi("sensor_gyro", 1000, 4);
+ 	add_topic_multi("sensor_mag", 1000, 4);
+ 	add_topic_multi("sensor_optical_flow", 1000, 2);
+ 
++	// Log F32 samples with their sensor IDs at the incoming rate.
++	// Reserve subscriptions for CAN nodes that advertise after logger startup.
++	add_topic_multi("bartington_mag_sample", 0, 4);
++
+ 	add_topic_multi("vehicle_imu", 500, 4);
+ 	add_topic_multi("vehicle_imu_status", 1000, 4);
+ 	add_optional_topic_multi("vehicle_magnetometer", 500, 4);
